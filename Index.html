@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Stock CS Pro - Intelligence</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.23/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    
+    <style>
+        :root { 
+            --primary: #2ecc71; --secondary: #27ae60; --bg: #f0f2f5;
+            --card-bg: #ffffff; --text: #1a2a3a; --danger: #ff4757;
+            --warning: #ffa502; --accent: #3498db; --shadow: 0 10px 25px rgba(0,0,0,0.05);
+        }
+
+        body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding-bottom: 90px; }
+        
+        /* Dashboard Styles */
+        .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: white; padding: 15px; border-radius: 20px; box-shadow: var(--shadow); text-align: center; }
+        .stat-val { font-size: 22px; font-weight: 800; color: var(--primary); display: block; }
+        .stat-label { font-size: 11px; color: #7f8c8d; text-transform: uppercase; font-weight: 700; }
+
+        .page { display: none; padding: 20px; animation: fadeIn 0.3s ease; }
+        .page.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .card { background: var(--card-bg); border-radius: 24px; padding: 20px; box-shadow: var(--shadow); margin-bottom: 20px; }
+        
+        /* Barcode Scanner UI */
+        #reader { width: 100%; border-radius: 20px; overflow: hidden; border: none !important; margin-bottom: 15px; }
+        #reader__scan_region { background: #000; }
+
+        .btn { border: none; padding: 14px; border-radius: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: 0.2s; }
+        .btn-green { background: var(--primary); color: white; width: 100%; }
+        .btn-blue { background: var(--accent); color: white; width: 100%; }
+        
+        .product-item { display: flex; align-items: center; gap: 15px; padding: 15px; background: white; border-radius: 20px; margin-bottom: 10px; border: 1px solid rgba(0,0,0,0.03); }
+        .badge-rotation { font-size: 10px; padding: 4px 8px; border-radius: 6px; background: #eee; font-weight: bold; }
+        
+        .nav { position: fixed; bottom: 0; left: 0; right: 0; background: white; display: flex; height: 75px; box-shadow: 0 -5px 20px rgba(0,0,0,0.05); z-index: 1000; }
+        .nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: none; border: none; color: #bdc3c7; font-size: 10px; font-weight: bold; }
+        .nav-item.active { color: var(--primary); }
+    </style>
+</head>
+<body>
+
+    <div id="p1" class="page active">
+        <h1>Dashboard</h1>
+        <div class="stats-grid">
+            <div class="stat-card">
+                <span class="stat-val" id="dash-total-items">0</span>
+                <span class="stat-label">Produits</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-val" id="dash-alerts" style="color: var(--danger);">0</span>
+                <span class="stat-label">Alertes</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>📷 Scanner Code-barres</h2>
+            <div id="reader"></div>
+            <button class="btn btn-blue" id="scan-btn" onclick="toggleScanner()">Démarrer le Scan</button>
+        </div>
+
+        <div class="card">
+            <h2>Mouvement Rapide</h2>
+            <input type="text" id="prod-input" placeholder="Nom ou Code-barres">
+            <input type="number" id="move-qty" placeholder="Quantité" inputmode="numeric">
+            <div style="display: flex; gap: 10px; margin-top: 10px;">
+                <button class="btn btn-green" onclick="handleMove('in')">📥 Entrée</button>
+                <button class="btn btn-red" onclick="handleMove('out')" style="background: var(--danger); color: white; width:100%">📤 Sortie</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="p2" class="page">
+        <h1>Analyse Intelligent</h1>
+        <div id="analysis-list"></div>
+    </div>
+
+    <div id="p3" class="page">
+        <h1>Rapports</h1>
+        <button class="btn btn-green" onclick="openPDF()">📄 Générer Rapport PDF Complet</button>
+        <div style="margin-top:20px" id="inventory-list-simple"></div>
+    </div>
+
+    <div id="modal-edit" class="page" style="position:fixed; top:0; left:0; width:100%; height:100%; background:var(--bg); z-index:2000; overflow-y: auto;">
+        <div style="padding:20px">
+            <button onclick="nav(1)" style="margin-bottom:20px; background:none; border:none; color:var(--accent); font-weight:bold;">← Retour</button>
+            <div class="card">
+                <h2>Fiche Produit</h2>
+                <label>Code-barres / SKU</label>
+                <input type="text" id="edit-barcode" readonly style="background: #f9f9f9;">
+                <label>Nom du produit</label>
+                <input type="text" id="edit-name">
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
+                    <div><label>Min</label><input type="number" id="edit-min"></div>
+                    <div><label>Max</label><input type="number" id="edit-max"></div>
+                </div>
+                <button class="btn btn-green" onclick="saveEdit()" style="margin-top:15px">Sauvegarder</button>
+            </div>
+        </div>
+    </div>
+
+    <nav class="nav">
+        <button class="nav-item active" onclick="nav(1)">🏠 Accueil</button>
+        <button class="nav-item" onclick="nav(2)">📈 Analyse</button>
+        <button class="nav-item" onclick="nav(3)">📄 Rapport</button>
+    </nav>
+
+    <script>
+        let db = JSON.parse(localStorage.getItem('stockCS_v3')) || { products: [] };
+        let scanner = null;
+
+        function save() { localStorage.setItem('stockCS_v3', JSON.stringify(db)); updateDashboard(); }
+
+        // --- DASHBOARD & ANALYSE ---
+        function updateDashboard() {
+            document.getElementById('dash-total-items').innerText = db.products.length;
+            const alerts = db.products.filter(p => p.qty <= p.min).length;
+            document.getElementById('dash-alerts').innerText = alerts;
+        }
+
+        function calculateMetrics(p) {
+            // Taux de rotation simplifié (Sorties / Stock Moyen)
+            const rotation = (p.outs || 0) / ((p.qty + (p.qty + (p.outs || 0))) / 2 || 1);
+            
+            // Autonomie estimée (basée sur les sorties totales / 30 jours fictifs)
+            const dailyConsumption = (p.outs || 0) / 30; 
+            const autonomy = dailyConsumption > 0 ? Math.round(p.qty / dailyConsumption) : '∞';
+            
+            return { rotation: rotation.toFixed(2), autonomy };
+        }
+
+        // --- SCANNER ---
+        function toggleScanner() {
+            if (scanner) {
+                scanner.stop();
+                scanner = null;
+                document.getElementById('scan-btn').innerText = "Démarrer le Scan";
+            } else {
+                scanner = new Html5Qrcode("reader");
+                scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, 
+                    (decodedText) => {
+                        document.getElementById('prod-input').value = decodedText;
+                        scanner.stop();
+                        scanner = null;
+                        document.getElementById('scan-btn').innerText = "Démarrer le Scan";
+                        checkProductAndEdit(decodedText);
+                    }
+                );
+                document.getElementById('scan-btn').innerText = "Arrêter le Scan";
+            }
+        }
+
+        function checkProductAndEdit(barcode) {
+            let p = db.products.find(x => x.barcode === barcode);
+            if (!p) {
+                if(confirm("Nouveau code-barres détecté. Créer le produit ?")) {
+                    p = { barcode, name: "Nouveau Produit", qty: 0, min: 5, max: 100, ins: 0, outs: 0 };
+                    db.products.push(p);
+                    save();
+                } else return;
+            }
+            openEdit(db.products.indexOf(p));
+        }
+
+        // --- LOGIQUE MOUVEMENT ---
+        function handleMove(type) {
+            const input = document.getElementById('prod-input').value;
+            const qty = parseInt(document.getElementById('move-qty').value) || 0;
+            if(!input || qty <= 0) return;
+
+            let p = db.products.find(x => x.barcode === input || x.name.toLowerCase() === input.toLowerCase());
+            
+            if(!p) {
+                p = { barcode: "", name: input, qty: 0, min: 2, max: 50, ins: 0, outs: 0 };
+                db.products.push(p);
+            }
+
+            if(type === 'in') { p.qty += qty; p.ins += qty; }
+            else { p.qty -= qty; p.outs += qty; }
+
+            save();
+            alert("Stock mis à jour !");
+            document.getElementById('move-qty').value = "";
+        }
+
+        // --- VUES ---
+        function renderAnalysis() {
+            const container = document.getElementById('analysis-list');
+            container.innerHTML = db.products.map(p => {
+                const metrics = calculateMetrics(p);
+                return `
+                    <div class="card">
+                        <div style="display:flex; justify-content:space-between">
+                            <strong>${p.name}</strong>
+                            <span class="badge-rotation">Rotation: ${metrics.rotation}</span>
+                        </div>
+                        <div style="margin-top:10px; display:flex; gap:20px; font-size:13px">
+                            <span>📦 Stock: <b>${p.qty}</b></span>
+                            <span>⏳ Autonomie: <b>${metrics.autonomy} jours</b></span>
+                        </div>
+                        <div style="width:100%; height:6px; background:#eee; border-radius:3px; margin-top:10px">
+                            <div style="width:${Math.min((p.qty/p.max)*100, 100)}%; height:100%; background:var(--primary); border-radius:3px"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openPDF() {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            doc.text(`Rapport Stock Pro - ${new Date().toLocaleDateString()}`, 14, 15);
+            
+            const rows = db.products.map(p => [p.name, p.ins, p.outs, p.min, p.max, p.qty]);
+            
+            doc.autoTable({
+                head: [['Produit', 'Entrées', 'Sorties', 'Seuil Min', 'Seuil Max', 'Stock Actuel']],
+                body: rows,
+                startY: 25,
+                headStyles: { fillColor: [46, 204, 113] },
+                didParseCell: (data) => {
+                    if(data.column.index === 5 && data.cell.raw <= db.products[data.row.index].min) {
+                        data.cell.styles.textColor = [255, 0, 0];
+                    }
+                }
+            });
+            window.open(doc.output('bloburl'));
+        }
+
+        function nav(n) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+            document.getElementById('p'+n).classList.add('active');
+            document.querySelectorAll('.nav-item')[n-1].classList.add('active');
+            if(n===2) renderAnalysis();
+        }
+
+        function openEdit(idx) {
+            const p = db.products[idx];
+            currentEditIdx = idx;
+            document.getElementById('edit-barcode').value = p.barcode;
+            document.getElementById('edit-name').value = p.name;
+            document.getElementById('edit-min').value = p.min;
+            document.getElementById('edit-max').value = p.max;
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById('modal-edit').classList.add('active');
+        }
+
+        function saveEdit() {
+            const p = db.products[currentEditIdx];
+            p.name = document.getElementById('edit-name').value;
+            p.min = parseInt(document.getElementById('edit-min').value);
+            p.max = parseInt(document.getElementById('edit-max').value);
+            save();
+            nav(1);
+        }
+
+        updateDashboard();
+    </script>
+</body>
+</html>
